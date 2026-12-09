@@ -9,8 +9,10 @@ import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.HashSet;
+import java.util.concurrent.ThreadLocalRandom;
 
 public class OperationExecutorState {
     public enum TransactionState {NORMAL, MULTI, ERRORED}
@@ -54,7 +56,7 @@ public class OperationExecutorState {
 
     public RedisBase base(int baseIndex) {
         return redisBases.computeIfAbsent(baseIndex,
-                key -> new RedisBase(this::getClock, configuration, subscriptionRegistry, key));
+                key -> new RedisBase(this::getClock, this::getRandom, configuration, subscriptionRegistry, key));
     }
 
     public RedisClient owner() {
@@ -183,6 +185,10 @@ public class OperationExecutorState {
 
     public Clock getClock() {
         return owner.getClock();
+    }
+
+    private Random getRandom() {
+        return owner == null ? ThreadLocalRandom.current() : owner.getRandom();
     }
 
     public String getServerHost() {

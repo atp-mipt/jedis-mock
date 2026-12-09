@@ -9,6 +9,7 @@ import com.github.fppt.jedismock.datastructures.RMSet;
 import com.github.fppt.jedismock.datastructures.streams.RMStream;
 import com.github.fppt.jedismock.datastructures.RMString;
 import com.github.fppt.jedismock.datastructures.RMZSet;
+import com.github.fppt.jedismock.datastructures.RandomSampler;
 import com.github.fppt.jedismock.datastructures.Slice;
 import com.github.fppt.jedismock.exception.ArgumentException;
 import com.github.fppt.jedismock.operations.functions.FunctionInfo;
@@ -20,11 +21,13 @@ import java.time.Clock;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -33,6 +36,7 @@ import java.util.stream.Collectors;
  */
 public class RedisBase {
     private final Supplier<Clock> clockSupplier;
+    private final Supplier<Random> randomSupplier;
     private final RedisConfiguration configuration;
     private final SubscriptionRegistry subscriptionRegistry;
     private final int dbIndex;
@@ -49,7 +53,13 @@ public class RedisBase {
 
     public RedisBase(Supplier<Clock> clockSupplier, RedisConfiguration configuration,
                      SubscriptionRegistry subscriptionRegistry, int dbIndex) {
+        this(clockSupplier, ThreadLocalRandom::current, configuration, subscriptionRegistry, dbIndex);
+    }
+
+    RedisBase(Supplier<Clock> clockSupplier, Supplier<Random> randomSupplier, RedisConfiguration configuration,
+              SubscriptionRegistry subscriptionRegistry, int dbIndex) {
         this.clockSupplier = Objects.requireNonNull(clockSupplier);
+        this.randomSupplier = Objects.requireNonNull(randomSupplier);
         this.configuration = Objects.requireNonNull(configuration);
         this.subscriptionRegistry = Objects.requireNonNull(subscriptionRegistry);
         this.dbIndex = dbIndex;
@@ -99,7 +109,24 @@ public class RedisBase {
     }
 
     public Random getRandom() {
-        return configuration.getRandom();
+        return randomSupplier.get();
+    }
+
+    public Slice randomKey() {
+        Iterator<Slice> liveKeys = keyValueStorage.values().entrySet().stream()
+                .filter(this::isLiveKey)
+                .map(Map.Entry::getKey)
+                .iterator();
+        return RandomSampler.sampleOne(liveKeys, getRandom());
+    }
+
+    private boolean isLiveKey(Map.Entry<Slice, RMDataStructure> entry) {
+        if (keyValueStorage.isKeyOutdated(entry.getKey())) {
+            return false;
+        }
+
+        RMDataStructure value = entry.getValue();
+        return !(value instanceof RMHash) || ((RMHash) value).hasLiveFields();
     }
 
     public Set<Slice> keys() {

@@ -20,14 +20,17 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Random;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 
 /**
  * Created by Xiaolu on 2015/4/18.
@@ -59,6 +62,7 @@ public class RedisServer {
     private volatile ExecutorService singleThreadPool;
     private volatile RedisServiceJob service;
     private volatile Clock clock = Clock.systemDefaultZone();
+    private volatile Supplier<Random> randomSupplier = ThreadLocalRandom::current;
     private volatile ServiceOptions options = ServiceOptions.defaultOptions();
     private volatile Future<Void> serviceFinalization;
 
@@ -100,13 +104,17 @@ public class RedisServer {
         return this;
     }
 
-    /**
-     * Resets the random sequence used by SRANDMEMBER and SPOP across databases.
-     * Replaying results requires the same source iteration order and command order.
-     */
-    public RedisServer setRandomSeed(long seed) {
+    public RedisServer setRandom(Random random) {
+        Objects.requireNonNull(random);
+        if (random instanceof ThreadLocalRandom) {
+            return setRandomSupplier(ThreadLocalRandom::current);
+        }
+        return setRandomSupplier(() -> random);
+    }
+
+    public RedisServer setRandomSupplier(Supplier<Random> randomSupplier) {
         synchronized (redisBases) {
-            configuration.setRandomSeed(seed);
+            this.randomSupplier = Objects.requireNonNull(randomSupplier);
         }
         return this;
     }
@@ -274,6 +282,10 @@ public class RedisServer {
 
     public Clock getClock() {
         return clock;
+    }
+
+    Random getRandom() {
+        return randomSupplier.get();
     }
 
     private final class RedisServiceJob implements Callable<Void> {
