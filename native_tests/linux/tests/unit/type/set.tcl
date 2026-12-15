@@ -815,6 +815,26 @@ foreach type {single multiple single_multiple} {
 #        close_replication_stream $repl
 #    } {} {needs:repl}
 
+    test {SPOP count zero leaves a nonempty set alone} {
+        create_set myset {a b c}
+        assert_equal {} [r spop myset 0]
+        assert_equal {a b c} [lsort [r smembers myset]]
+    }
+
+    test {SPOP rejects invalid counts and extra arguments} {
+        create_set myset {a b c}
+        assert_error {*out of range, must be positive*} {r spop myset abc}
+        assert_error {*out of range, must be positive*} {r spop myset -1}
+        assert_error {*syntax error*} {r spop myset 1 extra}
+        assert_equal {a b c} [lsort [r smembers myset]]
+    }
+
+    test {SRANDMEMBER rejects invalid counts and extra arguments} {
+        r del nonexisting_key
+        assert_error {*not an integer*} {r srandmember nonexisting_key abc}
+        assert_error {*syntax error*} {r srandmember nonexisting_key 2 extra}
+    }
+
     test "SRANDMEMBER count of 0 is handled correctly" {
         r srandmember myset 0
     } {}

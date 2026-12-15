@@ -21,7 +21,6 @@ import java.time.Clock;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
@@ -113,20 +112,7 @@ public class RedisBase {
     }
 
     public Slice randomKey() {
-        Iterator<Slice> liveKeys = keyValueStorage.values().entrySet().stream()
-                .filter(this::isLiveKey)
-                .map(Map.Entry::getKey)
-                .iterator();
-        return RandomSampler.sampleOne(liveKeys, getRandom());
-    }
-
-    private boolean isLiveKey(Map.Entry<Slice, RMDataStructure> entry) {
-        if (keyValueStorage.isKeyOutdated(entry.getKey())) {
-            return false;
-        }
-
-        RMDataStructure value = entry.getValue();
-        return !(value instanceof RMHash) || ((RMHash) value).hasLiveFields();
+        return RandomSampler.sampleOne(keyValueStorage.liveKeys(), getRandom());
     }
 
     public Set<Slice> keys() {

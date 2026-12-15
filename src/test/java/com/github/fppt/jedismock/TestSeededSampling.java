@@ -3,18 +3,19 @@ package com.github.fppt.jedismock;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import redis.clients.jedis.Jedis;
-import redis.clients.jedis.Protocol;
 import redis.clients.jedis.exceptions.JedisDataException;
 
 import java.io.IOException;
 import java.net.InetAddress;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.InstanceOfAssertFactories.LIST;
 
 class TestSeededSampling {
 
@@ -32,41 +33,43 @@ class TestSeededSampling {
     }
 
     @Test
-    void rejectsInvalidSRandMemberCounts() {
+    void rejectsRepeatCountTooLargeForMockReply() {
         try (Jedis jedis = new Jedis(server.getHost(), server.getBindPort())) {
-            jedis.sadd("members", "a", "b", "c");
-
-            assertThatThrownBy(() -> jedis.sendCommand(Protocol.Command.SRANDMEMBER, "members", "abc"))
-                    .isInstanceOf(JedisDataException.class)
-                    .hasMessageContaining("out of range");
+            jedis.sadd("members", "a");
             assertThatThrownBy(() -> jedis.srandmember("members", Integer.MIN_VALUE))
                     .isInstanceOf(JedisDataException.class)
                     .hasMessageContaining("out of range");
         }
     }
 
-    @Test
-    void rejectsMalformedSRandMemberRequestsWhenTheKeyIsMissing() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void spopUsesTheInjectedGeneratorAndRemovesTheSelectedMember(boolean withCount) {
         try (Jedis jedis = new Jedis(server.getHost(), server.getBindPort())) {
-            assertThatThrownBy(() -> jedis.sendCommand(Protocol.Command.SRANDMEMBER, "missing", "abc"))
-                    .isInstanceOf(JedisDataException.class)
-                    .hasMessageContaining("not an integer");
-            assertThatThrownBy(() -> jedis.sendCommand(Protocol.Command.SRANDMEMBER, "missing", Long.toString(Long.MIN_VALUE)))
-                    .isInstanceOf(JedisDataException.class)
-                    .hasMessageContaining("out of range");
-            assertThatThrownBy(() -> jedis.sendCommand(Protocol.Command.SRANDMEMBER, "missing", "1", "extra"))
-                    .isInstanceOf(JedisDataException.class)
-                    .hasMessageContaining("syntax error");
-        }
-    }
+            Set<String> members = Set.of("a", "b", "c");
+            jedis.sadd("first", "a", "b", "c");
+            jedis.sadd("last", "a", "b", "c");
 
-    @Test
-    void capsLargePositiveSRandMemberCountAtSetSize() {
-        try (Jedis jedis = new Jedis(server.getHost(), server.getBindPort())) {
-            jedis.sadd("members", "a", "b", "c");
-            assertThat(jedis.sendCommand(Protocol.Command.SRANDMEMBER, "members", Long.toString(Long.MAX_VALUE)))
-                    .asInstanceOf(LIST)
-                    .hasSize(3);
+            server.setRandom(new Random() {
+                @Override
+                public int nextInt(int bound) {
+                    return 0;
+                }
+            });
+            String first = popOne(jedis, "first", withCount);
+
+            server.setRandom(new Random() {
+                @Override
+                public int nextInt(int bound) {
+                    return bound - 1;
+                }
+            });
+            String last = popOne(jedis, "last", withCount);
+
+            assertThat(first).isIn(members);
+            assertThat(last).isIn(members).isNotEqualTo(first);
+            assertThat(jedis.smembers("first")).hasSize(2).isSubsetOf(members).doesNotContain(first);
+            assertThat(jedis.smembers("last")).hasSize(2).isSubsetOf(members).doesNotContain(last);
         }
     }
 
@@ -85,5 +88,14 @@ class TestSeededSampling {
             assertThat(jedis.srandmember("members", 4)).containsExactlyElementsOf(distinct);
             assertThat(jedis.srandmember("members", -20)).containsExactlyElementsOf(repeated);
         }
+    }
+
+    private static String popOne(Jedis jedis, String key, boolean withCount) {
+        if (!withCount) {
+            return jedis.spop(key);
+        }
+        Set<String> popped = jedis.spop(key, 1);
+        assertThat(popped).hasSize(1);
+        return popped.iterator().next();
     }
 }

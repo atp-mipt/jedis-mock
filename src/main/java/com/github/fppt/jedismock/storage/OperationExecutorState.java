@@ -187,10 +187,6 @@ public class OperationExecutorState {
         return owner.getClock();
     }
 
-    private Random getRandom() {
-        return owner == null ? ThreadLocalRandom.current() : owner.getRandom();
-    }
-
     public String getServerHost() {
         return owner.getServerHost();
     }
@@ -239,5 +235,9 @@ public class OperationExecutorState {
             return Response.SKIP;
         }
         return response;
+    }
+
+    private Random getRandom() {
+        return owner == null ? ThreadLocalRandom.current() : owner.getRandom();
     }
 }
