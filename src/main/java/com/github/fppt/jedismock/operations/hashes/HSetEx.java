@@ -119,7 +119,8 @@ class HSetEx extends AbstractRedisOperation {
                                 break;
                             case EXAT:
                             case PXAT:
-                                ttl = expiryMillis - now;
+                                // An elapsed deadline expires immediately. A TTL of -1 means no expiry.
+                                ttl = Math.max(0L, expiryMillis - now);
                                 break;
                             default:
                                 throw new ArgumentException(SYNTAX_ERROR);
