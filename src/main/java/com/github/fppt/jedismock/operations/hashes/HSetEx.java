@@ -119,7 +119,7 @@ class HSetEx extends AbstractRedisOperation {
                                 break;
                             case EXAT:
                             case PXAT:
-                                ttl = expiryMillis - now;
+                                ttl = Math.max(0L, expiryMillis - now);
                                 break;
                             default:
                                 throw new ArgumentException(SYNTAX_ERROR);
